@@ -21,9 +21,23 @@ java {
 	withSourcesJar()
 }
 
+val hasJava22 = JavaVersion.current().majorVersion.toInt() >= 22
+
+val java22SourceSet = sourceSets.create("java22") {
+	java.srcDir("src/main/java22")
+	compileClasspath += sourceSets.main.get().output
+}
+
 tasks.withType<JavaCompile>().configureEach {
 	options.encoding = "UTF-8"
-	options.release.set(17)
+	if (name == "compileJava22Java") {
+		enabled = hasJava22
+		if (hasJava22) {
+			options.release.set(22)
+		}
+	} else {
+		options.release.set(17)
+	}
 }
 
 tasks.withType<Test>().configureEach {
@@ -31,6 +45,24 @@ tasks.withType<Test>().configureEach {
 	if (JavaVersion.current().majorVersion.toInt() >= 24) {
 		jvmArgs("--sun-misc-unsafe-memory-access=deny")
 	}
+}
+
+val testNative = tasks.register<Test>("testNative") {
+	enabled = hasJava22
+	dependsOn(tasks.named("jar"))
+	description = "Runs the test suite against the Multi-Release JAR (Java 22+ FFM libzstd path)."
+	group = LifecycleBasePlugin.VERIFICATION_GROUP
+	testClassesDirs = sourceSets.test.get().output.classesDirs
+	classpath = files(tasks.named<Jar>("jar").flatMap { it.archiveFile }) +
+		sourceSets.test.get().output +
+		configurations.testRuntimeClasspath.get()
+	if (hasJava22) {
+		jvmArgs("--enable-native-access=ALL-UNNAMED")
+	}
+}
+
+tasks.named("check") {
+	dependsOn(testNative)
 }
 
 val licenseFiles = copySpec {
@@ -42,10 +74,17 @@ val licenseFiles = copySpec {
 }
 
 tasks.named<Jar>("jar") {
+	if (hasJava22) {
+		dependsOn(tasks.named("compileJava22Java"))
+		into("META-INF/versions/22") {
+			from(java22SourceSet.output)
+		}
+	}
 	with(licenseFiles)
 	manifest {
 		attributes(
-			"Implementation-Title" to "aircompressor (zstd only, pure Java)",
+			"Multi-Release" to "true",
+			"Implementation-Title" to "aircompressor (zstd only, pure Java + optional Java 22+ FFM libzstd)",
 			"Implementation-Version" to project.version.toString(),
 			"Implementation-Vendor" to "Skidamek fork of airlift/aircompressor 2.0.3",
 			"X-License" to "Apache-2.0",

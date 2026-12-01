@@ -43,6 +43,13 @@ public class ZstdCompressor
         verifyRange(input, inputOffset, inputLength);
         verifyRange(output, outputOffset, maxOutputLength);
 
+        if (NativeZstd.isAvailable()) {
+            int written = NativeZstd.compress(input, inputOffset, inputLength, output, outputOffset, maxOutputLength, CompressionParameters.DEFAULT_COMPRESSION_LEVEL);
+            if (written >= 0) {
+                return written;
+            }
+        }
+
         long inputAddress = ARRAY_BYTE_BASE_OFFSET + inputOffset;
         long outputAddress = ARRAY_BYTE_BASE_OFFSET + outputOffset;
 
@@ -93,6 +100,14 @@ public class ZstdCompressor
     @Override
     public void compress(ByteBuffer inputBuffer, ByteBuffer outputBuffer)
     {
+        if (NativeZstd.isAvailable() && !outputBuffer.isReadOnly()) {
+            int written = NativeZstd.compress(inputBuffer, outputBuffer, CompressionParameters.DEFAULT_COMPRESSION_LEVEL);
+            if (written >= 0) {
+                outputBuffer.position(outputBuffer.position() + written);
+                return;
+            }
+        }
+
         // Heap buffers are accessed through their array, direct and mapped buffers through bounds-checked absolute access.
         Object inputBase = Memory.base(inputBuffer);
         long inputAddress = Memory.address(inputBuffer, inputBuffer.position());

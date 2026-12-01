@@ -30,7 +30,17 @@ import static java.util.Objects.requireNonNull;
 public class ZstdDecompressor
         implements Decompressor
 {
-    private final ZstdFrameDecompressor decompressor = new ZstdFrameDecompressor();
+    private ZstdFrameDecompressor decompressor;
+
+    private ZstdFrameDecompressor javaDecompressor()
+    {
+        ZstdFrameDecompressor d = this.decompressor;
+        if (d == null) {
+            d = new ZstdFrameDecompressor();
+            this.decompressor = d;
+        }
+        return d;
+    }
 
     @Override
     public int decompress(byte[] input, int inputOffset, int inputLength, byte[] output, int outputOffset, int maxOutputLength)
@@ -39,19 +49,34 @@ public class ZstdDecompressor
         verifyRange(input, inputOffset, inputLength);
         verifyRange(output, outputOffset, maxOutputLength);
 
+        if (NativeZstd.isAvailable()) {
+            int written = NativeZstd.decompress(input, inputOffset, inputLength, output, outputOffset, maxOutputLength);
+            if (written >= 0) {
+                return written;
+            }
+        }
+
         long inputAddress = ARRAY_BYTE_BASE_OFFSET + inputOffset;
         long inputLimit = inputAddress + inputLength;
         long outputAddress = ARRAY_BYTE_BASE_OFFSET + outputOffset;
         long outputLimit = outputAddress + maxOutputLength;
 
-        return decompressor.decompress(input, inputAddress, inputLimit, output, outputAddress, outputLimit);
+        return javaDecompressor().decompress(input, inputAddress, inputLimit, output, outputAddress, outputLimit);
     }
 
     @Override
     public void decompress(ByteBuffer inputBuffer, ByteBuffer outputBuffer)
             throws MalformedInputException
     {
-        int written = decompressor.decompress(
+        if (NativeZstd.isAvailable() && !outputBuffer.isReadOnly()) {
+            int written = NativeZstd.decompress(inputBuffer, outputBuffer);
+            if (written >= 0) {
+                outputBuffer.position(outputBuffer.position() + written);
+                return;
+            }
+        }
+
+        int written = javaDecompressor().decompress(
                 Memory.base(inputBuffer), Memory.address(inputBuffer, inputBuffer.position()), Memory.address(inputBuffer, inputBuffer.limit()),
                 Memory.base(outputBuffer), Memory.address(outputBuffer, outputBuffer.position()), Memory.address(outputBuffer, outputBuffer.limit()));
         outputBuffer.position(outputBuffer.position() + written);
@@ -76,7 +101,7 @@ public class ZstdDecompressor
         long inputAddress = ARRAY_BYTE_BASE_OFFSET + inputOffset;
         long outputAddress = ARRAY_BYTE_BASE_OFFSET + outputOffset;
         long prefixAddress = ARRAY_BYTE_BASE_OFFSET + prefixOffset;
-        return decompressor.decompress(
+        return javaDecompressor().decompress(
                 input, inputAddress, inputAddress + inputLength,
                 output, outputAddress, outputAddress + maxOutputLength,
                 prefix, prefixAddress, prefixAddress + prefixLength);
@@ -93,7 +118,7 @@ public class ZstdDecompressor
         if (inputBuffer.remaining() == 0) {
             throw new MalformedInputException(0, "No zstd frame");
         }
-        int written = decompressor.decompress(
+        int written = javaDecompressor().decompress(
                 Memory.base(inputBuffer), Memory.address(inputBuffer, inputBuffer.position()), Memory.address(inputBuffer, inputBuffer.limit()),
                 Memory.base(outputBuffer), Memory.address(outputBuffer, outputBuffer.position()), Memory.address(outputBuffer, outputBuffer.limit()),
                 Memory.base(prefixBuffer), Memory.address(prefixBuffer, prefixBuffer.position()), Memory.address(prefixBuffer, prefixBuffer.limit()));

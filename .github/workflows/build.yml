@@ -27,6 +27,6 @@ jobs:
       - name: Verify java.base-only dependencies
         run: |
           JAR=$(ls build/libs/aircompressor-*.jar | grep -v -- '-sources\.jar$')
-          jdeps -s "$JAR" | tee build/jdeps.txt
+          jdeps --multi-release "${{ matrix.java-version }}" -s "$JAR" | tee build/jdeps.txt
           grep -Eq ' -> java\.base$' build/jdeps.txt
           [ "$(wc -l < build/jdeps.txt)" -eq 1 ]
